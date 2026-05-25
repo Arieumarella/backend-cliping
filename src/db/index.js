@@ -1,0 +1,90 @@
+import mysql from 'mysql2/promise'
+
+let pool = null
+
+export async function initDb() {
+  pool = mysql.createPool({
+    host: process.env.DB_HOST || 'localhost',
+    port: parseInt(process.env.DB_PORT) || 3306,
+    user: process.env.DB_USER || 'root',
+    password: process.env.DB_PASSWORD || '',
+    database: process.env.DB_NAME || 'cliper',
+    waitForConnections: true,
+    connectionLimit: 10,
+    timezone: '+07:00',
+  })
+
+  await pool.execute(`
+    CREATE TABLE IF NOT EXISTS jobs (
+      id VARCHAR(36) PRIMARY KEY,
+      type ENUM('youtube','upload') NOT NULL,
+      source_url TEXT,
+      original_filename VARCHAR(255),
+      status ENUM('pending','downloading','extracting','transcribing','analyzing','rendering','complete','failed')
+        NOT NULL DEFAULT 'pending',
+      error_message TEXT,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    )
+  `)
+
+  await pool.execute(`
+    CREATE TABLE IF NOT EXISTS clips (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      job_id VARCHAR(36) NOT NULL,
+      clip_index INT NOT NULL,
+      start_time VARCHAR(10) NOT NULL,
+      end_time VARCHAR(10) NOT NULL,
+      headline TEXT NOT NULL,
+      score DECIMAL(3,1) DEFAULT NULL,
+      reason TEXT DEFAULT NULL,
+      video_path TEXT,
+      thumbnail_path TEXT,
+      subtitle_path TEXT,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (job_id) REFERENCES jobs(id) ON DELETE CASCADE
+    )
+  `)
+
+  try {
+    await pool.execute(`ALTER TABLE clips ADD COLUMN score DECIMAL(3,1) DEFAULT NULL AFTER headline`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE clips ADD COLUMN reason TEXT DEFAULT NULL AFTER score`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE jobs ADD COLUMN aspect_ratio VARCHAR(10) DEFAULT '9:16'`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE jobs ADD COLUMN clip_count INT DEFAULT 5`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE jobs ADD COLUMN use_subtitle TINYINT(1) DEFAULT 1`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE jobs ADD COLUMN deepseek_model VARCHAR(50) DEFAULT 'deepseek-v4-flash'`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE jobs ADD COLUMN target_duration VARCHAR(20) DEFAULT '30-60s'`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE jobs ADD COLUMN video_quality VARCHAR(10) DEFAULT '720p'`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE jobs ADD COLUMN subtitle_style VARCHAR(50) DEFAULT 'tiktok-yellow'`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE jobs ADD COLUMN thumbnail_style VARCHAR(50) DEFAULT 'glass-dark'`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE jobs ADD COLUMN user_prompt TEXT DEFAULT NULL`)
+  } catch {}
+
+  console.log('[DB] MySQL siap')
+  return pool
+}
+
+export function getDb() {
+  if (!pool) throw new Error('Database not initialized')
+  return pool
+}

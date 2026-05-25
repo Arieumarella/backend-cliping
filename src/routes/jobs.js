@@ -1,0 +1,113 @@
+import { Router } from 'express'
+import { existsSync } from 'fs'
+import { getDb } from '../db/index.js'
+
+const router = Router()
+
+const STEP_ORDER = ['pending', 'downloading', 'extracting', 'transcribing', 'analyzing', 'rendering', 'complete']
+
+router.get('/:jobId/status', async (req, res) => {
+  const { jobId } = req.params
+  const db = getDb()
+
+  const [rows] = await db.execute(
+    `SELECT status, error_message FROM jobs WHERE id = ?`,
+    [jobId]
+  )
+
+  if (rows.length === 0) {
+    return res.status(404).json({ error: 'Job tidak ditemukan' })
+  }
+
+  const { status, error_message } = rows[0]
+
+  res.json({
+    status,
+    step: STEP_ORDER.includes(status) ? status : null,
+    error: error_message || null,
+  })
+})
+
+router.get('/:jobId/result', async (req, res) => {
+  const { jobId } = req.params
+  const db = getDb()
+
+  const [jobRows] = await db.execute(
+    `SELECT status FROM jobs WHERE id = ?`,
+    [jobId]
+  )
+
+  if (jobRows.length === 0) {
+    return res.status(404).json({ error: 'Job tidak ditemukan' })
+  }
+
+  if (jobRows[0].status !== 'complete') {
+    return res.status(400).json({ error: `Job masih dalam proses (${jobRows[0].status})` })
+  }
+
+  const [clipRows] = await db.execute(
+    `SELECT clip_index, start_time, end_time, headline, score, reason, video_path, thumbnail_path
+     FROM clips WHERE job_id = ? ORDER BY clip_index`,
+    [jobId]
+  )
+
+  const clips = clipRows.map((row) => ({
+    start: row.start_time,
+    end: row.end_time,
+    headline: row.headline,
+    score: row.score ? parseFloat(row.score) : null,
+    reason: row.reason || null,
+    videoUrl: row.video_path && existsSync(row.video_path)
+      ? `/api/jobs/${jobId}/download/${row.clip_index}`
+      : null,
+    thumbnailUrl: row.thumbnail_path && existsSync(row.thumbnail_path)
+      ? `/api/jobs/${jobId}/thumbnail/${row.clip_index}`
+      : null,
+  }))
+
+  res.json({ clips })
+})
+
+router.get('/:jobId/download/:clipIndex', async (req, res) => {
+  const { jobId, clipIndex } = req.params
+  const db = getDb()
+
+  const [rows] = await db.execute(
+    `SELECT video_path FROM clips WHERE job_id = ? AND clip_index = ?`,
+    [jobId, parseInt(clipIndex)]
+  )
+
+  if (rows.length === 0) {
+    return res.status(404).json({ error: 'Klip tidak ditemukan' })
+  }
+
+  const videoPath = rows[0].video_path
+  if (!videoPath || !existsSync(videoPath)) {
+    return res.status(404).json({ error: 'File video tidak ditemukan' })
+  }
+
+  res.sendFile(videoPath, { headers: { 'Content-Type': 'video/mp4' } })
+})
+
+router.get('/:jobId/thumbnail/:clipIndex', async (req, res) => {
+  const { jobId, clipIndex } = req.params
+  const db = getDb()
+
+  const [rows] = await db.execute(
+    `SELECT thumbnail_path FROM clips WHERE job_id = ? AND clip_index = ?`,
+    [jobId, parseInt(clipIndex)]
+  )
+
+  if (rows.length === 0) {
+    return res.status(404).json({ error: 'Thumbnail tidak ditemukan' })
+  }
+
+  const thumbPath = rows[0].thumbnail_path
+  if (!thumbPath || !existsSync(thumbPath)) {
+    return res.status(404).json({ error: 'File thumbnail tidak ditemukan' })
+  }
+
+  res.sendFile(thumbPath)
+})
+
+export default router
