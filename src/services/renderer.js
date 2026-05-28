@@ -453,7 +453,50 @@ export function selectRandomBacksound() {
   }
 }
 
-export function renderFinalClip(videoPath, bgImagePath, subPath, backsoundPath, duration, outputPath, width = 720, height = 1280, useSubtitles = true) {
+export function getFaceTrackingCropExpr(videoPath) {
+  return new Promise((resolve, reject) => {
+    const pythonScript = join(__dirname, 'face_detector.py')
+    const proc = spawn('python', [
+      esc(pythonScript),
+      '--video', esc(videoPath),
+      '--sample_interval', '0.2'
+    ])
+
+    let stdout = ''
+    let stderr = ''
+    proc.stdout.on('data', (d) => { stdout += d.toString() })
+    proc.stderr.on('data', (d) => { stderr += d.toString() })
+
+    proc.on('close', (code) => {
+      if (code === 0) {
+        try {
+          const startIdx = stdout.indexOf('{')
+          const endIdx = stdout.lastIndexOf('}')
+          if (startIdx === -1 || endIdx === -1) {
+            throw new Error("Tidak menemukan objek JSON di output stdout")
+          }
+          const jsonStr = stdout.substring(startIdx, endIdx + 1)
+          const res = JSON.parse(jsonStr)
+          if (res.error) {
+            reject(new Error(res.error))
+          } else {
+            resolve(res)
+          }
+        } catch (err) {
+          reject(new Error(`Gagal parsing output detector wajah: ${err.message}. Output: ${stdout}`))
+        }
+      } else {
+        reject(new Error(`Proses deteksi wajah gagal (kode ${code}): ${stderr}`))
+      }
+    })
+
+    proc.on('error', (err) => {
+      reject(new Error(`Gagal menjalankan python detector: ${err.message}`))
+    })
+  })
+}
+
+export function renderFinalClip(videoPath, bgImagePath, subPath, backsoundPath, duration, outputPath, width = 720, height = 1280, useSubtitles = true, reframeMode = 'blur', cropFilter = '') {
   return new Promise((resolve, reject) => {
     const workDir = dirname(outputPath)
     const subName = `sub_${Date.now()}.ass`
@@ -465,14 +508,25 @@ export function renderFinalClip(videoPath, bgImagePath, subPath, backsoundPath, 
     const hasBacksound = !!backsoundPath
     const fadeOutStart = Math.max(0, duration - 0.5)
 
-    const aspects = [
-      `[0:v]scale='min(${width},dar*${height})':'min(${height},${height}/dar)':force_original_aspect_ratio=decrease:flags=lanczos[fg]`,
-      `[1:v][fg]overlay=(W-w)/2:(H-h)/2[bgv]`,
-    ]
+    let aspects = []
+    let lastVideoLabel = '[0:v]'
+
+    if (reframeMode === 'auto-reframe' && cropFilter) {
+      aspects.push(
+        `${lastVideoLabel}${cropFilter},scale=${width}:${height}:flags=lanczos[fg]`
+      )
+      lastVideoLabel = '[fg]'
+    } else {
+      aspects.push(
+        `[0:v]scale='min(${width},dar*${height})':'min(${height},${height}/dar)':force_original_aspect_ratio=decrease:flags=lanczos[fg]`,
+        `[1:v][fg]overlay=(W-w)/2:(H-h)/2[bgv]`
+      )
+      lastVideoLabel = '[bgv]'
+    }
 
     const subtitleFilter = useSubtitles ? `subtitles=${subName},` : ''
     aspects.push(
-      `[bgv]${subtitleFilter}fade=t=in:st=0:d=0.5,fade=t=out:st=${fadeOutStart}:d=0.5[outv]`
+      `${lastVideoLabel}${subtitleFilter}fade=t=in:st=0:d=0.5,fade=t=out:st=${fadeOutStart}:d=0.5[outv]`
     )
 
     let audioFilter = `[0:a]afade=t=in:st=0:d=0.5,afade=t=out:st=${fadeOutStart}:d=0.5[afaded]`
@@ -480,7 +534,7 @@ export function renderFinalClip(videoPath, bgImagePath, subPath, backsoundPath, 
 
     if (hasBacksound) {
       aspects.push(
-        `[2:a]volume=0.12[a_bg]`,
+        `[${reframeMode === 'auto-reframe' && cropFilter ? '1' : '2'}:a]volume=0.12[a_bg]`,
         `[afaded][a_bg]sidechaincompress=threshold=0.015:ratio=8:attack=3:release=50:makeup=1.5[outa]`,
       )
       audioFilter = `[0:a]afade=t=in:st=0:d=0.5,afade=t=out:st=${fadeOutStart}:d=0.5[afaded]`
@@ -489,8 +543,10 @@ export function renderFinalClip(videoPath, bgImagePath, subPath, backsoundPath, 
 
     const args = [
       '-i', esc(videoPath),
-      '-i', esc(bgImagePath),
     ]
+    if (reframeMode !== 'auto-reframe' || !cropFilter) {
+      args.push('-i', esc(bgImagePath))
+    }
     if (hasBacksound) args.push('-i', esc(backsoundPath))
 
     args.push(

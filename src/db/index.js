@@ -53,6 +53,21 @@ export async function initDb() {
     await pool.execute(`ALTER TABLE clips ADD COLUMN reason TEXT DEFAULT NULL AFTER score`)
   } catch {}
   try {
+    await pool.execute(`ALTER TABLE clips ADD COLUMN youtube_title VARCHAR(255) DEFAULT NULL`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE clips ADD COLUMN youtube_description TEXT DEFAULT NULL`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE clips ADD COLUMN tiktok_caption TEXT DEFAULT NULL`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE clips ADD COLUMN recommended_cover_time VARCHAR(255) DEFAULT NULL`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE clips ADD COLUMN cta_text TEXT DEFAULT NULL`)
+  } catch {}
+  try {
     await pool.execute(`ALTER TABLE jobs ADD COLUMN aspect_ratio VARCHAR(10) DEFAULT '9:16'`)
   } catch {}
   try {
@@ -78,6 +93,12 @@ export async function initDb() {
   } catch {}
   try {
     await pool.execute(`ALTER TABLE jobs ADD COLUMN user_prompt TEXT DEFAULT NULL`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE jobs ADD COLUMN reframe_mode VARCHAR(20) DEFAULT 'blur'`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE jobs ADD COLUMN use_scene_cut TINYINT(1) DEFAULT 1`)
   } catch {}
 
   console.log('[DB] MySQL siap')

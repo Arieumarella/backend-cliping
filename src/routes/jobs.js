@@ -46,7 +46,7 @@ router.get('/:jobId/result', async (req, res) => {
   }
 
   const [clipRows] = await db.execute(
-    `SELECT clip_index, start_time, end_time, headline, score, reason, video_path, thumbnail_path
+    `SELECT clip_index, start_time, end_time, headline, score, reason, video_path, thumbnail_path, youtube_title, youtube_description, tiktok_caption, recommended_cover_time, cta_text
      FROM clips WHERE job_id = ? ORDER BY clip_index`,
     [jobId]
   )
@@ -63,6 +63,11 @@ router.get('/:jobId/result', async (req, res) => {
     thumbnailUrl: row.thumbnail_path && existsSync(row.thumbnail_path)
       ? `/api/jobs/${jobId}/thumbnail/${row.clip_index}`
       : null,
+    youtubeTitle: row.youtube_title || null,
+    youtubeDescription: row.youtube_description || null,
+    tiktokCaption: row.tiktok_caption || null,
+    recommendedCoverTime: row.recommended_cover_time || null,
+    ctaText: row.cta_text || null,
   }))
 
   res.json({ clips })

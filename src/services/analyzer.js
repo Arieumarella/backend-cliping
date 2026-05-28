@@ -38,7 +38,12 @@ Kembalikan JSON dengan format:
       "end": "HH:MM:SS",
       "headline": "Judul clickbait yang menarik dalam bahasa Indonesia",
       "score": 9.5,
-      "reason": "Alasan mengapa segmen ini dipilih"
+      "reason": "Alasan mengapa segmen ini dipilih",
+      "youtube_title": "Judul YouTube Shorts memikat max 100 karakter, ringkas, bikin penasaran, dan wajib menyisipkan hashtag #Shorts",
+      "youtube_description": "Deskripsi singkat YouTube Shorts berisi rangkuman menarik, 2-3 hashtag relevan dengan topik, dan kalimat CTA interaktif",
+      "tiktok_caption": "Caption TikTok memikat dengan hook baris pertama sebelum tombol 'more', penjelasan singkat, hashtag umum (#FYP, #foryoupage), dan hashtag topik spesifik",
+      "recommended_cover_time": "Rekomendasi detik/milidetik frame terbaik di dalam klip ini untuk dijadikan cover/thumbnail (misal: 'Detik ke-3.5 saat ekspresi pembicara paling terkejut/ekspresif')",
+      "cta_text": "Kalimat Call to Action singkat di akhir video atau kolom komentar yang memancing interaksi/diskusi penonton"
     }
   ]
 }
@@ -98,6 +103,11 @@ export async function analyzeTranscript(transcript, apiKey, clipCount = 5, model
         headline: clip.headline || 'Video Menarik',
         score: clip.score || 0,
         reason: clip.reason || '',
+        youtube_title: clip.youtube_title || '',
+        youtube_description: clip.youtube_description || '',
+        tiktok_caption: clip.tiktok_caption || '',
+        recommended_cover_time: clip.recommended_cover_time || '',
+        cta_text: clip.cta_text || '',
       }))
 
       let clips = allClips.filter((c) => c.score >= 8)
