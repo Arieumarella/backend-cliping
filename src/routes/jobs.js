@@ -46,12 +46,14 @@ router.get('/:jobId/result', async (req, res) => {
   }
 
   const [clipRows] = await db.execute(
-    `SELECT clip_index, start_time, end_time, headline, score, reason, video_path, thumbnail_path, youtube_title, youtube_description, tiktok_caption, recommended_cover_time, cta_text
+    `SELECT id, clip_index, start_time, end_time, headline, score, reason, video_path, thumbnail_path, youtube_title, youtube_description, tiktok_caption, recommended_cover_time, cta_text
      FROM clips WHERE job_id = ? ORDER BY clip_index`,
     [jobId]
   )
 
   const clips = clipRows.map((row) => ({
+    id: row.id,
+    clipId: row.id,
     start: row.start_time,
     end: row.end_time,
     headline: row.headline,

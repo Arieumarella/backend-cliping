@@ -8,6 +8,8 @@ import processRouter from './routes/process.js'
 import jobsRouter from './routes/jobs.js'
 import testKeyRouter from './routes/testKey.js'
 import cookiesRouter from './routes/cookies.js'
+import authRouter from './routes/auth.js'
+import publishRouter from './routes/publish.js'
 
 const PORT = parseInt(process.env.PORT) || 3001
 
@@ -45,6 +47,8 @@ async function main() {
   app.use('/api/test-key', testKeyRouter)
   app.use('/api/process', processRouter)
   app.use('/api/jobs', jobsRouter)
+  app.use('/api/auth', authRouter)
+  app.use('/api/publish', publishRouter)
 
   app.use((err, _req, res, _next) => {
     console.error('[Error]', err)
@@ -66,6 +70,14 @@ async function main() {
     console.log(`  POST /api/cookies`)
     console.log(`  POST /api/test-key/groq`)
     console.log(`  POST /api/test-key/deepseek`)
+    console.log(`  GET  /api/auth/google`)
+    console.log(`  GET  /api/auth/google/callback`)
+    console.log(`  GET  /api/auth/tiktok`)
+    console.log(`  GET  /api/auth/tiktok/callback`)
+    console.log(`  GET  /api/auth/status`)
+    console.log(`  POST /api/publish/share`)
+    console.log(`  GET  /api/publish/status/:clipId`)
+    console.log(`  GET  /api/publish/history`)
   })
 }
 

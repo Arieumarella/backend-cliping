@@ -101,6 +101,41 @@ export async function initDb() {
     await pool.execute(`ALTER TABLE jobs ADD COLUMN use_scene_cut TINYINT(1) DEFAULT 1`)
   } catch {}
 
+  // === AUTO-UPLOAD SCHEMA ===
+  await pool.execute(`
+    CREATE TABLE IF NOT EXISTS user_tokens (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      user_session_id VARCHAR(100) NOT NULL,
+      google_refresh_token TEXT DEFAULT NULL,
+      tiktok_refresh_token TEXT DEFAULT NULL,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY unique_session (user_session_id)
+    )
+  `)
+
+  await pool.execute(`
+    CREATE TABLE IF NOT EXISTS app_credentials (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      platform VARCHAR(20) NOT NULL UNIQUE,
+      client_id TEXT NOT NULL,
+      client_secret TEXT NOT NULL,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    )
+  `)
+
+  try {
+    await pool.execute(`ALTER TABLE clips ADD COLUMN youtube_upload_status ENUM('idle','processing','success','failed') DEFAULT 'idle'`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE clips ADD COLUMN tiktok_upload_status ENUM('idle','processing','success','failed') DEFAULT 'idle'`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE clips ADD COLUMN youtube_video_id_callback VARCHAR(100) DEFAULT NULL`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE clips ADD COLUMN tiktok_video_id_callback VARCHAR(100) DEFAULT NULL`)
+  } catch {}
+
   console.log('[DB] MySQL siap')
   return pool
 }
