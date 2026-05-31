@@ -19,8 +19,11 @@ router.post('/youtube', async (req, res) => {
   const thumbnailStyle = ['glass-dark', 'split-tag', 'cyberpunk-neon', 'gradient-indigo', 'clean-overlay'].includes(req.body.thumbnailStyle) ? req.body.thumbnailStyle : 'glass-dark'
   const reframeMode = ['blur', 'auto-reframe'].includes(req.body.reframeMode) ? req.body.reframeMode : 'blur'
   const userPrompt = req.body.userPrompt || null
+  const transcriptionEngine = ['openai', 'groq'].includes(req.body.transcriptionEngine) ? req.body.transcriptionEngine : 'openai'
 
   const groqKey = req.headers['x-groq-api-key']
+  const openaiKey = req.headers['x-openai-api-key']
+  const transcriptionKey = transcriptionEngine === 'groq' ? (groqKey || openaiKey) : openaiKey
   const deepseekKey = req.headers['x-deepseek-api-key']
 
   if (!url || typeof url !== 'string') {
@@ -31,19 +34,20 @@ router.post('/youtube', async (req, res) => {
     return res.status(400).json({ error: 'URL tidak valid' })
   }
 
-  if (!groqKey || !deepseekKey) {
-    return res.status(400).json({ error: 'Kedua API Key (Groq & DeepSeek) wajib disertakan' })
+  if (!transcriptionKey || !deepseekKey) {
+    const engineName = transcriptionEngine === 'groq' ? 'Groq' : 'OpenAI'
+    return res.status(400).json({ error: `Kedua API Key (${engineName} & DeepSeek) wajib disertakan` })
   }
 
   const jobId = uuidv4()
   const db = getDb()
 
   await db.execute(
-    `INSERT INTO jobs (id, type, source_url, aspect_ratio, clip_count, use_subtitle, use_scene_cut, deepseek_model, target_duration, video_quality, subtitle_style, thumbnail_style, reframe_mode, user_prompt, status) VALUES (?, 'youtube', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
-    [jobId, url, aspectRatio, clipCount, useSubtitle ? 1 : 0, useSceneCut ? 1 : 0, deepseekModel, targetDuration, videoQuality, subtitleStyle, thumbnailStyle, reframeMode, userPrompt]
+    `INSERT INTO jobs (id, type, source_url, aspect_ratio, clip_count, use_subtitle, use_scene_cut, deepseek_model, target_duration, video_quality, subtitle_style, thumbnail_style, reframe_mode, user_prompt, transcription_engine, status) VALUES (?, 'youtube', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+    [jobId, url, aspectRatio, clipCount, useSubtitle ? 1 : 0, useSceneCut ? 1 : 0, deepseekModel, targetDuration, videoQuality, subtitleStyle, thumbnailStyle, reframeMode, userPrompt, transcriptionEngine]
   )
 
-  processJob(jobId, 'youtube', url, groqKey, deepseekKey)
+  processJob(jobId, 'youtube', url, transcriptionKey, deepseekKey)
 
   res.json({ jobId })
 })
@@ -57,11 +61,15 @@ router.post('/upload', (req, res) => {
       return res.status(400).json({ error: message })
     }
 
+    const transcriptionEngine = ['openai', 'groq'].includes(req.body.transcriptionEngine) ? req.body.transcriptionEngine : 'openai'
     const groqKey = req.headers['x-groq-api-key']
+    const openaiKey = req.headers['x-openai-api-key']
+    const transcriptionKey = transcriptionEngine === 'groq' ? (groqKey || openaiKey) : openaiKey
     const deepseekKey = req.headers['x-deepseek-api-key']
 
-    if (!groqKey || !deepseekKey) {
-      return res.status(400).json({ error: 'Kedua API Key (Groq & DeepSeek) wajib disertakan' })
+    if (!transcriptionKey || !deepseekKey) {
+      const engineName = transcriptionEngine === 'groq' ? 'Groq' : 'OpenAI'
+      return res.status(400).json({ error: `Kedua API Key (${engineName} & DeepSeek) wajib disertakan` })
     }
 
     if (!req.file) {
@@ -84,13 +92,13 @@ router.post('/upload', (req, res) => {
     const db = getDb()
 
     await db.execute(
-      `INSERT INTO jobs (id, type, source_url, original_filename, aspect_ratio, clip_count, use_subtitle, use_scene_cut, deepseek_model, target_duration, video_quality, subtitle_style, thumbnail_style, reframe_mode, user_prompt, status) VALUES (?, 'upload', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
-      [jobId, req.file.filename, req.file.originalname, aspectRatio, clipCount, useSubtitle ? 1 : 0, useSceneCut ? 1 : 0, deepseekModel, targetDuration, videoQuality, subtitleStyle, thumbnailStyle, reframeMode, userPrompt]
+      `INSERT INTO jobs (id, type, source_url, original_filename, aspect_ratio, clip_count, use_subtitle, use_scene_cut, deepseek_model, target_duration, video_quality, subtitle_style, thumbnail_style, reframe_mode, user_prompt, transcription_engine, status) VALUES (?, 'upload', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+      [jobId, req.file.filename, req.file.originalname, aspectRatio, clipCount, useSubtitle ? 1 : 0, useSceneCut ? 1 : 0, deepseekModel, targetDuration, videoQuality, subtitleStyle, thumbnailStyle, reframeMode, userPrompt, transcriptionEngine]
     )
 
     const videoPath = req.file.path
 
-    processJob(jobId, 'upload', videoPath, groqKey, deepseekKey)
+    processJob(jobId, 'upload', videoPath, transcriptionKey, deepseekKey)
 
     res.json({ jobId })
   })

@@ -68,7 +68,7 @@ async function main() {
     console.log(`  GET  /api/jobs/:id/thumbnail/:clip`)
     console.log(`  GET  /api/cookies`)
     console.log(`  POST /api/cookies`)
-    console.log(`  POST /api/test-key/groq`)
+    console.log(`  POST /api/test-key/openai`)
     console.log(`  POST /api/test-key/deepseek`)
     console.log(`  GET  /api/auth/google`)
     console.log(`  GET  /api/auth/google/callback`)
@@ -77,6 +77,7 @@ async function main() {
     console.log(`  GET  /api/auth/status`)
     console.log(`  POST /api/publish/share`)
     console.log(`  GET  /api/publish/status/:clipId`)
+    console.log(`  GET  /api/publish/progress/:clipId`)
     console.log(`  GET  /api/publish/history`)
   })
 }

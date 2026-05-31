@@ -39,7 +39,7 @@ async function addClip(jobId, index, start, end, headline, score, reason, videoP
   )
 }
 
-export async function processJob(jobId, type, sourcePath, groqKey, deepseekKey) {
+export async function processJob(jobId, type, sourcePath, openaiKey, deepseekKey) {
   const audioDir = join(UPLOAD_DIR, 'audios')
   const clipsDir = join(UPLOAD_DIR, 'clips')
   const thumbsDir = join(UPLOAD_DIR, 'thumbnails')
@@ -48,7 +48,7 @@ export async function processJob(jobId, type, sourcePath, groqKey, deepseekKey) 
   try {
     const db = getDb()
     const [rows] = await db.execute(
-      `SELECT aspect_ratio, clip_count, use_subtitle, use_scene_cut, deepseek_model, target_duration, video_quality, subtitle_style, thumbnail_style, reframe_mode, user_prompt FROM jobs WHERE id = ?`,
+      `SELECT aspect_ratio, clip_count, use_subtitle, use_scene_cut, deepseek_model, target_duration, video_quality, subtitle_style, thumbnail_style, reframe_mode, user_prompt, transcription_engine FROM jobs WHERE id = ?`,
       [jobId]
     )
     if (rows.length === 0) {
@@ -65,7 +65,7 @@ export async function processJob(jobId, type, sourcePath, groqKey, deepseekKey) 
     const videoQuality = job.video_quality || '720p'
     const subtitleStyle = job.subtitle_style || 'tiktok-yellow'
     const thumbnailStyle = job.thumbnail_style || 'glass-dark'
-    const reframeMode = job.reframe_mode || 'blur'
+    const reframeMode = job.reframe_mode || 'blur+face'
     const userPrompt = job.user_prompt || null
 
     let width = 720
@@ -127,7 +127,8 @@ export async function processJob(jobId, type, sourcePath, groqKey, deepseekKey) 
 
     await updateJobStatus(jobId, 'transcribing')
 
-    const transcript = await transcribeAudio(audioPath, groqKey)
+    const transcriptionEngine = job.transcription_engine || 'openai'
+    const transcript = await transcribeAudio(audioPath, openaiKey, transcriptionEngine)
 
     await updateJobStatus(jobId, 'analyzing')
 
@@ -211,19 +212,28 @@ export async function processJob(jobId, type, sourcePath, groqKey, deepseekKey) 
       await blurImageForBackground(framePath, bgBlurPath, width, height)
 
       let cropFilter = ''
-      if (reframeMode === 'auto-reframe' && aspectRatio === '9:16') {
+      if ((reframeMode === 'face' || reframeMode === 'blur+face') && aspectRatio === '9:16') {
         try {
           console.log(`[Pipeline] Menjalankan pelacakan wajah untuk klip ${i+1}/${analysis.clips.length}...`)
           const detectionRes = await getFaceTrackingCropExpr(slicedClipPath)
           cropFilter = detectionRes.ffmpeg_filter
           console.log(`[Pipeline] Deteksi wajah selesai untuk klip ${i+1}. Filter crop: ${cropFilter}`)
         } catch (err) {
-          console.error(`[Pipeline] Deteksi wajah gagal pada klip ${i+1}, menggunakan default center-crop:`, err.message)
+          console.error(`[Pipeline] Deteksi wajah gagal pada klip ${i+1}, menggunakan fallback center-crop:`, err.message)
           cropFilter = `crop='trunc(min(in_w,in_h*9/16)/2)*2':in_h:'(in_w-out_w)/2':0`
         }
       }
 
-      await renderFinalClip(slicedClipPath, bgBlurPath, subPath, backsoundPath, clipDuration, finalClipPath, width, height, useSubtitle, reframeMode, cropFilter)
+      try {
+        await renderFinalClip(slicedClipPath, bgBlurPath, subPath, backsoundPath, clipDuration, finalClipPath, width, height, useSubtitle, reframeMode, cropFilter)
+      } catch (renderErr) {
+        if ((reframeMode === 'face' || reframeMode === 'blur+face') && cropFilter) {
+          console.error(`[Pipeline] Render ${reframeMode} gagal pada klip ${i+1}, fallback ke blur mode: ${renderErr.message}`)
+          await renderFinalClip(slicedClipPath, bgBlurPath, subPath, backsoundPath, clipDuration, finalClipPath, width, height, useSubtitle, 'blur', '')
+        } else {
+          throw renderErr
+        }
+      }
       await generateThumbnail(framePath, clip.headline, thumbPath, width, height, thumbnailStyle)
 
       await addClip(
@@ -240,6 +250,6 @@ export async function processJob(jobId, type, sourcePath, groqKey, deepseekKey) 
     await updateJobStatus(jobId, 'complete')
   } catch (err) {
     await updateJobStatus(jobId, 'failed', err.message)
-    console.error(`[Pipeline] Job ${jobId} gagal:`, err.message)
+    console.error(`[Pipeline] Job ${jobId} gagal:`, err)
   }
 }

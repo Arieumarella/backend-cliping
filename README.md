@@ -2,14 +2,14 @@
 
 **Cliper** adalah API backend berbasis Node.js dan Express yang secara otomatis mengubah video YouTube atau video unggahan pengguna menjadi klip pendek siap-viral untuk TikTok, YouTube Shorts, dan Instagram Reels.
 
-Memanfaatkan AI (Groq Whisper + DeepSeek) untuk mentranskripsi, menganalisis, dan memilih segmen terbaik, kemudian merendernya dengan subtitle bergaya, musik latar, dan thumbnail kustom.
+Memanfaatkan AI (OpenAI Whisper + DeepSeek) untuk mentranskripsi, menganalisis, dan memilih segmen terbaik, kemudian merendernya dengan subtitle bergaya, musik latar, dan thumbnail kustom.
 
 ---
 
 ## Fitur
 
 - **Dua sumber video**: YouTube URL (`/api/process/youtube`) atau unggahan file (`/api/process/upload`)
-- **Pipeline AI otomatis**: Download → Ekstrak audio → Transkripsi (Groq Whisper) → Analisis segmen viral (DeepSeek) → Render klip
+- **Pipeline AI otomatis**: Download → Ekstrak audio → Transkripsi (OpenAI Whisper) → Analisis segmen viral (DeepSeek) → Render klip
 - **6 gaya subtitle**: tiktok-yellow, neon-green, cyberpunk, classic-white, hot-pink, hormozi-box
 - **5 gaya thumbnail**: glass-dark, split-tag, cyberpunk-neon, gradient-indigo, clean-overlay
 - **3 rasio aspek**: 9:16 (TikTok/Shorts/Reels), 16:9, 1:1
@@ -17,7 +17,7 @@ Memanfaatkan AI (Groq Whisper + DeepSeek) untuk mentranskripsi, menganalisis, da
 - **Skor virality (1-10)** pada tiap klip dengan alasan pemilihan
 - **Auto-ducking background music** (suara musik mengecil saat ada ucapan)
 - **Scheduled cleanup** otomatis untuk file lama
-- **Validasi API key** (Groq & DeepSeek)
+- **Validasi API key** (OpenAI & DeepSeek)
 - **Job-based async processing** — respon instan dengan `jobId`, proses berjalan di latar belakang
 
 ---
@@ -31,7 +31,7 @@ Memanfaatkan AI (Groq Whisper + DeepSeek) untuk mentranskripsi, menganalisis, da
 | **MySQL 2** | Database dengan connection pooling |
 | **yt-dlp** | Download video YouTube |
 | **FFmpeg** | Slicing, encoding, rendering video |
-| **Groq API** (Whisper-large-v3-turbo) | Transkripsi audio |
+| **OpenAI API** (Whisper-1) | Transkripsi audio |
 | **DeepSeek API** | Analisis dan skoring segmen viral |
 | **Sharp** | Pemrosesan gambar (thumbnail, blur) |
 | **Multer** | Upload file video |
@@ -47,7 +47,7 @@ Memanfaatkan AI (Groq Whisper + DeepSeek) untuk mentranskripsi, menganalisis, da
 - **MySQL** 8+
 - **FFmpeg** (termasuk `ffmpeg` dan `ffprobe` di PATH)
 - **yt-dlp** (di PATH)
-- **API key Groq** (https://console.groq.com)
+- **API key OpenAI** (https://platform.openai.com)
 - **API key DeepSeek** (https://platform.deepseek.com)
 
 ---
@@ -103,7 +103,7 @@ npm start      # production
 #### `POST /api/process/youtube`
 Proses video dari YouTube.
 
-**Headers:** `x-groq-api-key`, `x-deepseek-api-key`
+**Headers:** `x-openai-api-key`, `x-deepseek-api-key`
 
 **Body (JSON):**
 ```json
@@ -126,7 +126,7 @@ Proses video dari YouTube.
 #### `POST /api/process/upload`
 Proses video dari unggahan file.
 
-**Headers:** `x-groq-api-key`, `x-deepseek-api-key`
+**Headers:** `x-openai-api-key`, `x-deepseek-api-key`
 
 **Body (multipart/form-data):**
 | Field | Type | Keterangan |
@@ -192,8 +192,8 @@ Simpan cookies YouTube (format Netscape).
 
 ### Validasi API Key
 
-#### `POST /api/test-key/groq`
-Validasi key Groq.
+#### `POST /api/test-key/openai`
+Validasi key OpenAI.
 
 #### `POST /api/test-key/deepseek`
 Validasi key DeepSeek.
@@ -210,7 +210,7 @@ pending → downloading → extracting → transcribing → analyzing → render
 
 1. **downloading** — Download video via yt-dlp (YouTube) atau gunakan file yang sudah diunggah
 2. **extracting** — Ekstrak audio ke MP3 (16kHz mono, 24kbps)
-3. **transcribing** — Transkripsi ke Groq Whisper dengan timestamp per kata
+3. **transcribing** — Transkripsi ke OpenAI Whisper dengan timestamp per kata
 4. **analyzing** — Analisis ke DeepSeek untuk mencari segmen viral menggunakan formula **Hook-Core-Punchline**
 5. **rendering** — Slice video, buat subtitle ASS (karaoke style), komposit dengan blurred background + background music, buat thumbnail
 

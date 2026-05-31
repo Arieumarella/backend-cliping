@@ -34,12 +34,14 @@ def main():
 
     duration = total_frames / fps
 
-    # Target 9:16 crop width
+    # Target 9:16 crop width & height (harus genap untuk yuv420p)
     crop_w = int(h_in * 9 / 16)
     if crop_w % 2 != 0:
         crop_w += 1
     crop_w = min(crop_w, w_in)
     crop_h = h_in
+    if crop_h % 2 != 0:
+        crop_h += 1
 
     # Load Haar Cascades
     frontal_xml = os.path.join(cv2.data.haarcascades, 'haarcascade_frontalface_default.xml')
@@ -181,6 +183,34 @@ def main():
             
     simplified.append(clamped[-1])
 
+    # 4b. Jika masih terlalu banyak segmen (ekspresi FFmpeg terlalu panjang), perbesar deadband secara adaptif
+    MAX_SEGMENTS = 60
+    if len(simplified) > MAX_SEGMENTS:
+        # Hitung total pergerakan untuk estimasi deadband baru
+        total_movement = sum(abs(simplified[i+1][1] - simplified[i][1]) for i in range(len(simplified)-1))
+        # Target pergerakan rata-rata per segmen ~ total_movement / MAX_SEGMENTS
+        target_avg_move = total_movement / MAX_SEGMENTS if total_movement > 0 else 1
+        new_deadband = max(deadband, target_avg_move * 0.8)
+        
+        re_simplified = [clamped[0]]
+        last_cam_x = clamped[0][1]
+        for i in range(1, len(clamped) - 1):
+            t, x = clamped[i]
+            if abs(x - last_cam_x) > new_deadband:
+                last_cam_x = x
+                re_simplified.append((t, x))
+        re_simplified.append(clamped[-1])
+        
+        # Jika masih kelebihan, force sampling seragam
+        if len(re_simplified) > MAX_SEGMENTS:
+            step = max(1, len(clamped) // MAX_SEGMENTS)
+            re_simplified = [clamped[0]]
+            for i in range(step, len(clamped) - 1, step):
+                re_simplified.append(clamped[i])
+            re_simplified.append(clamped[-1])
+        
+        simplified = re_simplified
+
     # 5. Bangun ekspresi FFmpeg Crop secara flat (tanpa nesting) untuk menghindari batas stack FFmpeg
     expr_parts = []
     for idx in range(len(simplified) - 1):
@@ -209,6 +239,11 @@ def main():
     expr_parts.append(f"gte(t,{t_last:.3f})*({left_last:.2f})")
     
     crop_x_expr = "+".join(expr_parts)
+    
+    # Jika ekspresi terlalu panjang (>10000 chars), fallback: beri sinyal error agar pipeline pakai center-crop
+    if len(crop_x_expr) > 10000:
+        print(json.dumps({"error": f"Expression too long ({len(crop_x_expr)} chars), fallback to center-crop"}))
+        sys.exit(0)
 
     # Tambahkan pembungkus ke dalam format filter FFmpeg
     # crop=w:h:x:y

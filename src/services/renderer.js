@@ -496,7 +496,7 @@ export function getFaceTrackingCropExpr(videoPath) {
   })
 }
 
-export function renderFinalClip(videoPath, bgImagePath, subPath, backsoundPath, duration, outputPath, width = 720, height = 1280, useSubtitles = true, reframeMode = 'blur', cropFilter = '') {
+export function renderFinalClip(videoPath, bgImagePath, subPath, backsoundPath, duration, outputPath, width = 720, height = 1280, useSubtitles = true, reframeMode = 'blur+face', cropFilter = '') {
   return new Promise((resolve, reject) => {
     const workDir = dirname(outputPath)
     const subName = `sub_${Date.now()}.ass`
@@ -508,15 +508,31 @@ export function renderFinalClip(videoPath, bgImagePath, subPath, backsoundPath, 
     const hasBacksound = !!backsoundPath
     const fadeOutStart = Math.max(0, duration - 0.5)
 
+    // Tentukan apakah mode ini membutuhkan blur background sebagai input
+    const needsBlurBg = reframeMode === 'blur' || reframeMode === 'blur+face'
+    // Tentukan apakah mode ini membutuhkan face-tracked crop
+    const needsFaceCrop = (reframeMode === 'face' || reframeMode === 'blur+face') && cropFilter
+
     let aspects = []
     let lastVideoLabel = '[0:v]'
 
-    if (reframeMode === 'auto-reframe' && cropFilter) {
+    if (reframeMode === 'blur+face' && cropFilter) {
+      // Mode GABUNGAN: blur bg (layer bawah) + face-tracked crop (layer atas)
       aspects.push(
-        `${lastVideoLabel}${cropFilter},scale=${width}:${height}:flags=lanczos[fg]`
+        // Layer atas: video asli di-crop ikuti wajah, di-scale ke fit dalam canvas
+        `[0:v]${cropFilter},scale='min(${width},dar*${height})':'min(${height},${height}/dar)':force_original_aspect_ratio=decrease:flags=lanczos[fg]`,
+        // Overlay crop di atas blur background
+        `[1:v][fg]overlay=(W-w)/2:(H-h)/2[bgv]`
+      )
+      lastVideoLabel = '[bgv]'
+    } else if (reframeMode === 'face' && cropFilter) {
+      // Mode FACE ONLY: crop wajah dinamis, scale ke canvas penuh, tanpa blur bg
+      aspects.push(
+        `[0:v]${cropFilter},scale=${width}:${height}:flags=lanczos[fg]`
       )
       lastVideoLabel = '[fg]'
     } else {
+      // Mode BLUR (default) atau fallback: blur bg statis + center-crop video
       aspects.push(
         `[0:v]scale='min(${width},dar*${height})':'min(${height},${height}/dar)':force_original_aspect_ratio=decrease:flags=lanczos[fg]`,
         `[1:v][fg]overlay=(W-w)/2:(H-h)/2[bgv]`
@@ -532,9 +548,12 @@ export function renderFinalClip(videoPath, bgImagePath, subPath, backsoundPath, 
     let audioFilter = `[0:a]afade=t=in:st=0:d=0.5,afade=t=out:st=${fadeOutStart}:d=0.5[afaded]`
     let audioMap = '[afaded]'
 
+    // Indeks audio backsound: 1 jika face-only (tidak ada input bgImage), 2 jika ada bgImage
+    const backsoundInputIdx = (reframeMode === 'face' && cropFilter) ? '1' : '2'
+
     if (hasBacksound) {
       aspects.push(
-        `[${reframeMode === 'auto-reframe' && cropFilter ? '1' : '2'}:a]volume=0.12[a_bg]`,
+        `[${backsoundInputIdx}:a]volume=0.12[a_bg]`,
         `[afaded][a_bg]sidechaincompress=threshold=0.015:ratio=8:attack=3:release=50:makeup=1.5[outa]`,
       )
       audioFilter = `[0:a]afade=t=in:st=0:d=0.5,afade=t=out:st=${fadeOutStart}:d=0.5[afaded]`
@@ -544,7 +563,8 @@ export function renderFinalClip(videoPath, bgImagePath, subPath, backsoundPath, 
     const args = [
       '-i', esc(videoPath),
     ]
-    if (reframeMode !== 'auto-reframe' || !cropFilter) {
+    // Tambahkan bgImage sebagai input hanya jika mode memerlukan blur background
+    if (needsBlurBg) {
       args.push('-i', esc(bgImagePath))
     }
     if (hasBacksound) args.push('-i', esc(backsoundPath))
@@ -573,7 +593,10 @@ export function renderFinalClip(videoPath, bgImagePath, subPath, backsoundPath, 
 
     proc.on('close', (code) => {
       if (code === 0) resolve(outputPath)
-      else reject(new Error(`FFmpeg render gagal (kode ${code}): ${stderr.slice(-200)}`))
+      else {
+        const errTail = stderr.slice(-800)
+        reject(new Error(`FFmpeg render gagal (kode ${code}): ${errTail}`))
+      }
     })
 
     proc.on('error', () => {

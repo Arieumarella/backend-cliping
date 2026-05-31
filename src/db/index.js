@@ -20,6 +20,7 @@ export async function initDb() {
       type ENUM('youtube','upload') NOT NULL,
       source_url TEXT,
       original_filename VARCHAR(255),
+      transcription_engine VARCHAR(20) DEFAULT 'openai',
       status ENUM('pending','downloading','extracting','transcribing','analyzing','rendering','complete','failed')
         NOT NULL DEFAULT 'pending',
       error_message TEXT,
@@ -99,6 +100,9 @@ export async function initDb() {
   } catch {}
   try {
     await pool.execute(`ALTER TABLE jobs ADD COLUMN use_scene_cut TINYINT(1) DEFAULT 1`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE jobs ADD COLUMN transcription_engine VARCHAR(20) DEFAULT 'openai'`)
   } catch {}
 
   // === AUTO-UPLOAD SCHEMA ===

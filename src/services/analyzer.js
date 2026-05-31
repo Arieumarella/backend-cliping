@@ -1,5 +1,7 @@
 import axios from 'axios'
 
+const ANALYSIS_TIMEOUT = parseInt(process.env.ANALYSIS_TIMEOUT) || 300000
+
 function getSystemPrompt(clipCount, targetDuration = '30-60s') {
   let durationDesc = 'Idealnya memiliki durasi 30-60 detik'
   if (targetDuration === '60-90s') {
@@ -83,7 +85,7 @@ export async function analyzeTranscript(transcript, apiKey, clipCount = 5, model
             Authorization: `Bearer ${apiKey}`,
             'Content-Type': 'application/json',
           },
-          timeout: 120000,
+          timeout: ANALYSIS_TIMEOUT,
         }
       )
 

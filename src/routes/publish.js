@@ -1,13 +1,13 @@
 import { Router } from 'express'
 import { getDb } from '../db/index.js'
-import { uploadToYouTube, uploadToTikTok } from '../services/uploader.js'
+import { uploadToYouTube, uploadToTikTok, getUploadProgress } from '../services/uploader.js'
 
 const router = Router()
 
 router.post('/share', async (req, res) => {
   try {
     const { clipId, platform, privacyStatus, customCaption } = req.body
-    const groqKey = req.headers['x-groq-api-key']
+    const openaiKey = req.headers['x-openai-api-key']
     const deepseekKey = req.headers['x-deepseek-api-key']
 
     if (!clipId) {
@@ -89,6 +89,12 @@ router.post('/share', async (req, res) => {
     console.error('[Publish] Error:', err.message)
     res.status(500).json({ error: err.message || 'Terjadi kesalahan saat memproses publish' })
   }
+})
+
+// Progress upload realtime
+router.get('/progress/:clipId', (req, res) => {
+  const { clipId } = req.params
+  res.json(getUploadProgress(parseInt(clipId)))
 })
 
 // Riwayat semua upload
