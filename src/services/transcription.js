@@ -3,7 +3,7 @@ import { spawn } from 'child_process'
 
 const TRANSCRIPTION_TIMEOUT = parseInt(process.env.TRANSCRIPTION_TIMEOUT) || 600000
 
-function getAudioDuration(filePath) {
+export function getAudioDuration(filePath) {
   return new Promise((resolve, reject) => {
     const proc = spawn('ffprobe', [
       '-v', 'error',

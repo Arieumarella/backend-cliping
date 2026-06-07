@@ -104,6 +104,18 @@ export async function initDb() {
   try {
     await pool.execute(`ALTER TABLE jobs ADD COLUMN transcription_engine VARCHAR(20) DEFAULT 'openai'`)
   } catch {}
+  try {
+    await pool.execute(`ALTER TABLE jobs ADD COLUMN use_cover_intro TINYINT(1) DEFAULT 0`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE jobs ADD COLUMN cover_intro_duration INT DEFAULT 3`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE jobs ADD COLUMN tts_engine VARCHAR(20) DEFAULT 'edge'`)
+  } catch {}
+  try {
+    await pool.execute(`ALTER TABLE jobs ADD COLUMN tts_gender VARCHAR(10) DEFAULT 'male'`)
+  } catch {}
 
   // === AUTO-UPLOAD SCHEMA ===
   await pool.execute(`

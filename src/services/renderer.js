@@ -338,7 +338,47 @@ function escapeXml(str) {
     .replace(/'/g, '&apos;')
 }
 
-export function generateSubtitle(words, outputPath, width = 720, height = 1280, subtitleStyle = 'tiktok-yellow') {
+/**
+ * Membungkus teks panjang menjadi baris-baris ASS dengan hard line break (\N).
+ * @param {string} text - Teks yang akan dibungkus
+ * @param {number} maxChars - Maksimal karakter per baris
+ * @param {number} maxLines - Maksimal jumlah baris
+ */
+function wrapAssText(text, maxChars = 30, maxLines = 2) {
+  const escaped = text
+    .replace(/\\/g, '\\\\')
+    .replace(/\{/g, '\\{')
+    .replace(/\}/g, '\\}')
+  const words = escaped.split(' ')
+  const resultLines = []
+  let currentLine = ''
+  for (const word of words) {
+    const test = currentLine ? `${currentLine} ${word}` : word
+    if (test.length <= maxChars) {
+      currentLine = test
+    } else {
+      if (currentLine) resultLines.push(currentLine)
+      currentLine = word
+    }
+  }
+  if (currentLine) resultLines.push(currentLine)
+  return resultLines.slice(0, maxLines).join('\\N')
+}
+
+/**
+ * Menghasilkan file subtitle ASS dengan karaoke kata per kata,
+ * title card headline di awal klip, dan CTA overlay di akhir klip.
+ *
+ * @param {string[]} words - Array kata dengan timestamp
+ * @param {string} outputPath - Path output file .ass
+ * @param {number} width - Lebar video (px)
+ * @param {number} height - Tinggi video (px)
+ * @param {string} subtitleStyle - Preset gaya subtitle karaoke
+ * @param {string} headline - Judul klip untuk title card (opsional)
+ * @param {number} clipDuration - Durasi total klip dalam detik (opsional)
+ * @param {string} ctaText - Teks CTA untuk overlay akhir (opsional)
+ */
+export function generateSubtitle(words, outputPath, width = 720, height = 1280, subtitleStyle = 'tiktok-yellow', headline = '', clipDuration = 0, ctaText = '') {
   let fontname = 'Montserrat-Bold'
   let fontsize = 36
   let primaryColour = '&H0000FFFF' // Highlight (warna karaoke saat kata diucapkan)
@@ -389,22 +429,44 @@ export function generateSubtitle(words, outputPath, width = 720, height = 1280, 
     shadow = 2
   }
 
+  // Ukuran font dan margin untuk overlay kontekstual (proporsional terhadap resolusi)
+  const titleFontSize  = Math.max(20, Math.round(width * 0.042))  // ~30px pada 720p
+  const ctaFontSize    = Math.max(16, Math.round(width * 0.030))  // ~22px pada 720p
+  const titleMarginV   = Math.max(25, Math.round(height * 0.038)) // ~49px dari atas pada 1280p
+  const ctaMarginV     = Math.max(20, Math.round(height * 0.055)) // ~71px dari bawah pada 1280p
+  const charsPerLine   = Math.max(20, Math.round(width / 22))     // ~33 chars pada 720p
+
   const lines = []
   lines.push('[Script Info]')
   lines.push('Title: Cliper Subtitles')
   lines.push('ScriptType: v4.00+')
-  lines.push('WrapStyle: 2')
+  lines.push('WrapStyle: 0') // Smart word-wrap agar judul panjang tidak terpotong
   lines.push(`PlayResX: ${width}`)
   lines.push(`PlayResY: ${height}`)
   lines.push('')
   lines.push('[V4+ Styles]')
   lines.push('Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding')
+
   const marginV = Math.round(height * 0.25)
+  // Style karaoke utama
   lines.push(`Style: Default,${fontname},${fontsize},${primaryColour},${secondaryColour},${outlineColour},${backColour},1,0,0,0,100,100,0,0,${borderStyle},${outline},${shadow},2,40,40,${marginV},1`)
+  // Style title card: atas-tengah, kotak gelap semi-transparan, teks putih tebal
+  lines.push(`Style: Title,Arial,${titleFontSize},&H00FFFFFF,&H000000FF,&H00000000,&HA8000000,1,0,0,0,100,100,0.5,0,3,10,0,8,30,30,${titleMarginV},1`)
+  // Style CTA: bawah-tengah, kotak indigo semi-transparan, teks kuning
+  lines.push(`Style: CTA,Arial,${ctaFontSize},&H0000EEFF,&H000000FF,&H00000000,&H99000000,1,0,0,0,100,100,0,0,3,6,0,2,30,30,${ctaMarginV},1`)
+
   lines.push('')
   lines.push('[Events]')
   lines.push('Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text')
 
+  // ─── Title Card Overlay (awal klip, fade in 400ms, fade out 600ms) ──────────
+  if (headline && headline.trim() && clipDuration > 4) {
+    const titleEnd = Math.min(3.8, clipDuration - 1.0)
+    const wrappedTitle = wrapAssText(headline.trim(), charsPerLine, 2)
+    lines.push(`Dialogue: 0,${secondsToAss(0.30)},${secondsToAss(titleEnd)},Title,,0,0,0,,{\\fad(400,600)}${wrappedTitle}`)
+  }
+
+  // ─── Karaoke Subtitle Events ─────────────────────────────────────────────────
   for (let i = 0; i < words.length; i += 3) {
     const group = words.slice(i, i + 3)
     const start = group[0].start
@@ -424,6 +486,14 @@ export function generateSubtitle(words, outputPath, width = 720, height = 1280, 
     }
 
     lines.push(`Dialogue: 0,${secondsToAss(start)},${secondsToAss(end)},Default,,0,0,0,,${karaokeText.trim()}`)
+  }
+
+  // ─── CTA Overlay (3 detik terakhir, fade in 500ms, fade out 400ms) ──────────
+  if (ctaText && ctaText.trim() && clipDuration > 6) {
+    const ctaStart = Math.max(clipDuration - 3.0, 0)
+    const ctaEnd   = clipDuration - 0.15
+    const wrappedCta = wrapAssText(ctaText.trim(), Math.round(charsPerLine * 1.1), 2)
+    lines.push(`Dialogue: 0,${secondsToAss(ctaStart)},${secondsToAss(ctaEnd)},CTA,,0,0,0,,{\\fad(500,400)}${wrappedCta}`)
   }
 
   const content = lines.join('\r\n')
@@ -496,7 +566,7 @@ export function getFaceTrackingCropExpr(videoPath) {
   })
 }
 
-export function renderFinalClip(videoPath, bgImagePath, subPath, backsoundPath, duration, outputPath, width = 720, height = 1280, useSubtitles = true, reframeMode = 'blur+face', cropFilter = '') {
+export function renderFinalClip(videoPath, bgImagePath, subPath, backsoundPath, duration, outputPath, width = 720, height = 1280, useSubtitles = true, reframeMode = 'blur+face', cropFilter = '', zoomIntervals = []) {
   return new Promise((resolve, reject) => {
     const workDir = dirname(outputPath)
     const subName = `sub_${Date.now()}.ass`
@@ -516,15 +586,42 @@ export function renderFinalClip(videoPath, bgImagePath, subPath, backsoundPath, 
     let aspects = []
     let lastVideoLabel = '[0:v]'
 
-    if (reframeMode === 'blur+face' && cropFilter) {
-      // Mode GABUNGAN: blur bg (layer bawah) + face-tracked crop (layer atas)
-      aspects.push(
-        // Layer atas: video asli di-crop ikuti wajah, di-scale ke fit dalam canvas
-        `[0:v]${cropFilter},scale='min(${width},dar*${height})':'min(${height},${height}/dar)':force_original_aspect_ratio=decrease:flags=lanczos[fg]`,
-        // Overlay crop di atas blur background
-        `[1:v][fg]overlay=(W-w)/2:(H-h)/2[bgv]`
-      )
-      lastVideoLabel = '[bgv]'
+    if (reframeMode === 'blur+face') {
+      const finalCrop = cropFilter || `crop='trunc(min(in_w,in_h*9/16)/2)*2':in_h:'(in_w-out_w)/2':0`
+      
+      // Hitung interval full screen secara programmatik agar bergantian antara full screen (70%) dan blur (30%)
+      const fullScreenIntervals = [[0.0, 3.0]] // Mulai dengan 3 detik awal full screen
+      let t = 5.0; // Detik 3.0 ke 5.0 adalah widescreen blur (2 detik jeda)
+      while (t < duration) {
+        let end = t + 7.0; // 7 detik full screen
+        if (end > duration) end = duration;
+        if (end - t >= 0.5) {
+          fullScreenIntervals.push([t, end]);
+        }
+        t = end + 2.0; // 2 detik widescreen blur
+      }
+
+      if (fullScreenIntervals.length > 0) {
+        const enableExpr = fullScreenIntervals.map(([start, end]) => `between(t,${start.toFixed(2)},${end.toFixed(2)})`).join('+')
+        aspects.push(
+          // Layer zoom (full-screen crop wajah/tengah)
+          `[0:v]${finalCrop},scale=${width}:${height}:flags=lanczos[fg_zoom]`,
+          // Layer fit (video asli fit lebar)
+          `[0:v]scale='min(${width},dar*${height})':'min(${height},${height}/dar)':force_original_aspect_ratio=decrease:flags=lanczos[fg_fit]`,
+          // Overlay layer fit di atas blur background
+          `[1:v][fg_fit]overlay=(W-w)/2:(H-h)/2[bg_fit]`,
+          // Overlay layer zoom di atas layer fit hanya pada interval zoom
+          `[bg_fit][fg_zoom]overlay=0:0:enable='${enableExpr}'[bgv]`
+        )
+        lastVideoLabel = '[bgv]'
+      } else {
+        // Fallback jika video terlalu pendek: selalu tampilkan mode blur fit
+        aspects.push(
+          `[0:v]scale='min(${width},dar*${height})':'min(${height},${height}/dar)':force_original_aspect_ratio=decrease:flags=lanczos[fg_fit]`,
+          `[1:v][fg_fit]overlay=(W-w)/2:(H-h)/2[bgv]`
+        )
+        lastVideoLabel = '[bgv]'
+      }
     } else if (reframeMode === 'face' && cropFilter) {
       // Mode FACE ONLY: crop wajah dinamis, scale ke canvas penuh, tanpa blur bg
       aspects.push(
@@ -581,6 +678,8 @@ export function renderFinalClip(videoPath, bgImagePath, subPath, backsoundPath, 
       '-r', '24',
       '-c:a', 'aac',
       '-b:a', '128k',
+      '-ar', '44100',
+      '-ac', '2',
       '-shortest',
       '-y',
       esc(outputPath),
@@ -629,6 +728,75 @@ export function extractAudio(inputPath, outputPath) {
 
     proc.on('error', () => {
       reject(new Error('FFmpeg tidak ditemukan. Install: winget install FFmpeg'))
+    })
+  })
+}
+
+export function generateIntroVideo(imagePath, audioPath, duration, outputPath, width = 720, height = 1280) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn('ffmpeg', [
+      '-loop', '1',
+      '-i', esc(imagePath),
+      '-i', esc(audioPath),
+      '-c:v', 'libx264',
+      '-preset', 'ultrafast',
+      '-tune', 'stillimage',
+      '-t', String(duration),
+      '-pix_fmt', 'yuv420p',
+      '-r', '24',
+      '-vf', `scale=${width}:${height}:flags=lanczos`,
+      '-c:a', 'aac',
+      '-b:a', '128k',
+      '-ar', '44100',
+      '-ac', '2',
+      '-shortest',
+      '-y',
+      esc(outputPath)
+    ])
+
+    let stderr = ''
+    proc.stderr.on('data', (d) => { stderr += d.toString() })
+
+    proc.on('close', (code) => {
+      if (code === 0) resolve(outputPath)
+      else reject(new Error(`FFmpeg intro render gagal (kode ${code}): ${stderr.slice(-200)}`))
+    })
+
+    proc.on('error', (err) => {
+      reject(err)
+    })
+  })
+}
+
+export function concatVideos(video1, video2, outputPath) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn('ffmpeg', [
+      '-i', esc(video1),
+      '-i', esc(video2),
+      '-filter_complex', '[0:v][0:a][1:v][1:a] concat=n=2:v=1:a=1 [v][a]',
+      '-map', '[v]',
+      '-map', '[a]',
+      '-c:v', 'libx264',
+      '-preset', 'ultrafast',
+      '-crf', '18',
+      '-c:a', 'aac',
+      '-b:a', '128k',
+      '-ar', '44100',
+      '-ac', '2',
+      '-y',
+      esc(outputPath)
+    ])
+
+    let stderr = ''
+    proc.stderr.on('data', (d) => { stderr += d.toString() })
+
+    proc.on('close', (code) => {
+      if (code === 0) resolve(outputPath)
+      else reject(new Error(`FFmpeg concat gagal (kode ${code}): ${stderr.slice(-200)}`))
+    })
+
+    proc.on('error', (err) => {
+      reject(err)
     })
   })
 }

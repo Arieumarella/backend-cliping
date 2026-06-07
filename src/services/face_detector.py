@@ -120,6 +120,71 @@ def main():
 
     cap.release()
 
+    # Simpan status apakah wajah dideteksi sebelum interpolasi
+    raw_has_face = [d[1] is not None for d in detections]
+
+    # 1b. Hitung interval zoom dinamis
+    zoom_intervals = []
+    valid_indices = [i for i, d in enumerate(detections) if d[1] is not None]
+    if valid_indices:
+        # State machine untuk menghitung interval zoom
+        # fps_sample adalah jumlah sample per detik
+        fps_sample = fps / frame_step if frame_step > 0 else 5.0
+        cooldown_frames = max(1, int(1.5 * fps_sample)) # Cooldown 1.5 detik
+        
+        state_zoom = False
+        cooldown_counter = 0
+        zoom_states = []
+        
+        for i in range(len(detections)):
+            has_face = raw_has_face[i]
+            if has_face:
+                state_zoom = True
+                cooldown_counter = cooldown_frames
+            else:
+                if cooldown_counter > 0:
+                    cooldown_counter -= 1
+                if cooldown_counter == 0:
+                    state_zoom = False
+            zoom_states.append(state_zoom)
+            
+        # Dapatkan start dan end untuk setiap interval zoom
+        temp_intervals = []
+        in_interval = False
+        start_t = 0.0
+        
+        for i in range(len(zoom_states)):
+            t = detections[i][0]
+            state = zoom_states[i]
+            
+            if state and not in_interval:
+                start_t = t
+                in_interval = True
+            elif not state and in_interval:
+                end_t = t
+                temp_intervals.append([start_t, end_t])
+                in_interval = False
+                
+        if in_interval:
+            temp_intervals.append([start_t, duration])
+            
+        # Gabungkan interval yang sangat berdekatan (< 1.5 detik)
+        merged_intervals = []
+        if temp_intervals:
+            curr = temp_intervals[0]
+            for next_int in temp_intervals[1:]:
+                if next_int[0] - curr[1] < 1.5:
+                    curr[1] = next_int[1]
+                else:
+                    merged_intervals.append(curr)
+                    curr = next_int
+            merged_intervals.append(curr)
+            
+        # Filter interval yang terlalu singkat (< 1.0 detik)
+        for start, end in merged_intervals:
+            if end - start >= 1.0:
+                zoom_intervals.append([round(start, 2), round(end, 2)])
+
     # 1. Interpolasi missing values (jika face detection gagal di beberapa frame)
     # Temukan deteksi yang valid
     valid_indices = [i for i, d in enumerate(detections) if d[1] is not None]
@@ -257,6 +322,7 @@ def main():
         "h_in": h_in,
         "duration": duration,
         "ffmpeg_filter": ffmpeg_filter,
+        "zoom_intervals": zoom_intervals,
         "keypoints": [{"t": round(t, 2), "x": round(x, 1)} for t, x in simplified]
     }
 
